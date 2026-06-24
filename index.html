@@ -48,7 +48,7 @@
   </div>
   <button id="reset">↺ Reset</button>
   <div id="toast"></div>
-  <div id="hint">Tap to jump · swipe ⬆ for a SUPER hop · swipe ⬅ ➡ to steer · land on the hills!</div>
+  <div id="hint">Tap to jump (fast!) · flick ⬆ mid-jump for a SUPER hop · swipe ⬅ ➡ to steer</div>
 
 <script>
 (() => {
@@ -102,9 +102,9 @@
   const LANES = [W*0.24, W*0.5, W*0.76];     // 3 columns
   const MARGIN = 30;
   const DINO_W = 38, DINO_H = 46, FOOT = DINO_H/2;
-  const G = 0.42;                             // gravity
-  const JUMP = 13.8;                          // tap-to-jump impulse (reaches the next hill)
-  const SUPER = 19;                           // swipe-up SUPER hop (combo): clears 1-2 hills
+  const G = 0.72;                             // gravity (snappier — faster, shorter hops)
+  const JUMP = 18;                            // tap-to-jump impulse (fast hop, still reaches the next hill)
+  const SUPER = 24;                           // mid-jump SUPER hop (combo): clears 1-2 hills
   const PLAT_W = 102, PLAT_H = 20;
   const N_PLATS = 36;                          // hills up to the castle
   const START_Y = H - 110;
@@ -160,11 +160,12 @@
     if (state !== 'play') { reset(); return; }
     if (dino.ground) { dino.vy = -JUMP; dino.ground = null; dino.squash = 1; }
   }
-  function combo() {                   // SUPER hop — swipe up; cooldown-gated, works in the air too
+  function combo() {                   // SUPER hop — only mid-jump, on the way up
     if (state !== 'play') { reset(); return; }
+    if (dino.ground || dino.vy >= 0) return;        // must be airborne and still rising
     if (special <= 0 && specialCD <= 0) {
       special = 50; specialCD = 80;
-      dino.vy = -SUPER; dino.ground = null; dino.spin = 0.001; shake = 10;
+      dino.vy = -SUPER; dino.spin = 0.001; shake = 10;
       for (let i=0;i<26;i++) sparks.push(mkSpark(dino.x, dino.y, true));
       showToast('⚡ SUPER HOP!');
     }
@@ -172,21 +173,16 @@
   cv.addEventListener('pointerdown', e => {
     e.preventDefault(); cv.setPointerCapture?.(e.pointerId);
     if (state !== 'play') { reset(); return; }
-    pointers.set(e.pointerId, { x: toFieldX(e.clientX), sx: toFieldX(e.clientX), sy: toFieldY(e.clientY) });
+    pointers.set(e.pointerId, { x: toFieldX(e.clientX), sy: toFieldY(e.clientY), fired: false });
+    jump();                                          // tap to jump — fires immediately (snappy for rapid pushes)
   });
   cv.addEventListener('pointermove', e => {
-    const p = pointers.get(e.pointerId); if (!p) return;
+    const p = pointers.get(e.pointerId); if (!p || state !== 'play') return;
     const nx = toFieldX(e.clientX);
-    if (state === 'play') dino.tx += (nx - p.x);    // steer by how far you swipe sideways
-    p.x = nx;
+    dino.tx += (nx - p.x); p.x = nx;                 // steer by how far you swipe sideways
+    if (!p.fired && p.sy - toFieldY(e.clientY) > UPSWIPE) { p.fired = true; combo(); }   // flick up mid-jump → SUPER hop
   });
-  cv.addEventListener('pointerup', e => {
-    const p = pointers.get(e.pointerId); pointers.delete(e.pointerId);
-    if (!p || state !== 'play') return;
-    const dx = toFieldX(e.clientX) - p.sx, dy = toFieldY(e.clientY) - p.sy;
-    if (Math.hypot(dx, dy) < 14) jump();                              // a tap → jump
-    else if (dy < -UPSWIPE && Math.abs(dy) > Math.abs(dx)) combo();   // a swipe up → SUPER hop
-  });
+  cv.addEventListener('pointerup',     e => pointers.delete(e.pointerId));
   cv.addEventListener('pointercancel', e => pointers.delete(e.pointerId));
 
   addEventListener('keydown', e => {
